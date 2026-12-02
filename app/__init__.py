@@ -15,8 +15,10 @@ def create_app(db_path: str | None = None) -> Flask:
     init_db(app)
 
     from . import routes
+    from .start_routes import bp as start_bp
 
     app.register_blueprint(routes.bp)
+    app.register_blueprint(start_bp)
 
     @app.template_filter("role_cn")
     def role_cn(role: str) -> str:

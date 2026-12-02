@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}发令员叫号台{% endblock %}
+{% block body %}
+<h1>📣 发令员叫号台</h1>
+
+{% set s = state.active_sheet %}
+{% if not s %}
+  <div class="panel">
+    <h2 style="margin-top:0">当前没有生效排表</h2>
+    <p>已报到未叫号选手：<b>{{ state.waiting_count }}</b> 人（上限 {{ state.cap }}）。</p>
+    {% if state.waiting %}
+      <table>
+        <thead><tr><th>报到序</th><th>卡号</th><th>队名</th></tr></thead>
+        <tbody>
+        {% for w in state.waiting %}
+          <tr><td>{{ w.seq }}</td><td>{{ w.card_no }}</td>
+              <td><span class="chip team">{{ w.team_name }}</span></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+    <form method="post" action="{{ url_for('start.start_schedule') }}">
+      <button type="submit" class="green" {% if state.waiting_count == 0 %}disabled{% endif %}>
+        排表：生成最少波数与各波名单
+      </button>
+    </form>
+    <p class="muted">检录请前往 <a href="{{ url_for('start.checkin_page') }}">🏁 起跑检录页</a>；
+      排表会自动纳入历史已叫波与空波的间隔。</p>
+  </div>
+{% else %}
+  <div class="panel">
+    <h2 style="margin-top:0">
+      生效表 #{{ s.id }}
+      <span class="muted" style="font-size:13px">生成于 {{ s.created_at }} ·
+        {{ s.player_count }} 人 · {{ s.wave_count }} 波 · 已叫 {{ s.called_count }} 波</span>
+    </h2>
+
+    {% if s.stale %}
+      <div class="stale-banner">
+        ⚠️ <b>名单已变化：</b>本表生成后又有 {{ s.new_checkin_count }} 名选手检录
+        （{{ state.registered_count }} 人不在表上）。
+        现在叫旧表的下一波会被<b>退回、不消耗波次</b>并提示重排。
+        请先点下方“按最新名单重新排表”。
+      </div>
+    {% endif %}
+
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <form class="inline" method="post" action="{{ url_for('start.start_schedule') }}"
+            onsubmit="return confirm('将作废旧表 #{{ s.id }} 的未叫波（已叫波与空波留存），按当前全部未叫号选手重新排最少波数表。继续？');">
+        <button type="submit" class="gray">🔄 按最新名单重新排表</button>
+      </form>
+      <a class="btn gray" href="{{ url_for('start.checkin_page') }}">🏁 检录页（仍可检录）</a>
+      <span class="muted">发令员只能叫表上的下一波，不能跳波。</span>
+    </div>
+  </div>
+
+  <h2>各波名单（按叫号顺序）</h2>
+  <table>
+    <thead>
+      <tr><th style="width:90px">波次</th><th style="width:110px">状态</th>
+          <th>名单（同队隔波）</th><th style="width:230px">叫号操作</th></tr>
+    </thead>
+    <tbody>
+    {% for w in s.waves %}
+      <tr class="{% if w.is_next %}next-wave{% elif w.status == 'called' %}wave-called{% endif %}">
+        <td><span class="wave-pos">第 {{ w.position }} 波</span>
+          {% if w.is_empty %}<br><span class="chip empty">空波</span>{% endif %}
+        </td>
+        <td>
+          {% if w.status == 'called' %}
+            <span class="tag confirm">✅ 已叫 #{{ w.call_seq }}</span>
+            <div class="muted" style="font-size:12px">{{ w.called_at }}</div>
+          {% elif w.is_next %}
+            <span class="tag card">▶ 下一波</span>
+          {% else %}
+            <span class="muted">待叫</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if w.entries %}
+            {% for e in w.entries %}
+              <span class="chip">{{ e.card_no }} · <b>{{ e.team_name }}</b></span>
+            {% endfor %}
+          {% else %}
+            <span class="muted">（空波：用于同队间隔，叫到时直接确认留存）</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if w.status == 'called' %}
+            <span class="muted">—</span>
+          {% elif w.is_next %}
+            <form class="inline" method="post" action="{{ url_for('start.start_call') }}">
+              <input type="hidden" name="table_id" value="{{ s.id }}">
+              <input type="hidden" name="called_count" value="{{ s.called_count }}">
+              <button type="submit" class="green">
+                📣 叫第 {{ w.position }} 波{% if w.is_empty %}（空波）{% endif %}
+              </button>
+            </form>
+          {% else %}
+            <button type="button" disabled>只能叫下一波</button>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if s.next_position is none %}
+    <div class="flash ok">表 #{{ s.id }} 的全部波次（含空波）均已叫完并留存。
+      若还有新检录选手，请点“按最新名单重新排表”。</div>
+  {% endif %}
+{% endif %}
+
+<h2>历史留存：已叫名单与空波（最近 {{ state.history|length }} 条）</h2>
+<table>
+  <thead><tr><th>全局叫序</th><th>所属表 / 波位</th><th>波内名单</th><th>叫号时间</th></tr></thead>
+  <tbody>
+  {% for h in state.history %}
+    <tr class="wave-called">
+      <td>#{{ h.call_seq }}</td>
+      <td>表 #{{ h.sheet_id }} · 第 {{ h.position }} 波
+        {% if h.is_empty %}<span class="chip empty">空波</span>{% endif %}
+        {% if h.sheet_status == 'superseded' %}<span class="tag reject">旧表</span>{% endif %}
+      </td>
+      <td>
+        {% if h.entries %}
+          {% for e in h.entries %}
+            <span class="chip">{{ e.card_no }} · {{ e.team_name }}</span>
+          {% endfor %}
+        {% else %}
+          <span class="muted">（空波，已留存并参与后续间隔计算）</span>
+        {% endif %}
+      </td>
+      <td class="muted">{{ h.called_at }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4" class="muted">暂无已叫波。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>操作日志（最近 {{ state.events|length }} 条）</h2>
+<table>
+  <thead><tr><th>时间</th><th>动作</th><th>明细</th></tr></thead>
+  <tbody>
+  {% for e in state.events %}
+    <tr>
+      <td class="muted">{{ e.created_at }}</td>
+      <td>
+        {% set labels = {'checkin':'检录','schedule':'排表','call':'叫号','call_reject':'叫号退回','reschedule':'重排'} %}
+        <span class="tag {{ 'reject' if e.action == 'call_reject' else ('confirm' if e.action in ['call','schedule'] else 'card') }}">
+          {{ labels.get(e.action, e.action) }}
+        </span>
+      </td>
+      <td>{{ e.detail }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="3" class="muted">暂无日志。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<p><a class="btn gray" href="{{ url_for('start.checkin_page') }}">🏁 起跑检录页</a>
+   <a class="btn gray" href="{{ url_for('main.index') }}">← 返回补判台首页</a></p>
+{% endblock %}

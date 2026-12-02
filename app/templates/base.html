@@ -35,12 +35,28 @@
     .tag.confirm { background:#dafbe1; color:var(--green); }
     .tag.reject { background:#ffebe9; color:var(--red); }
     code { background:var(--bg); padding:1px 5px; border-radius:4px; }
+    .chip { display:inline-block; background:#ddf4ff; color:var(--blue); border:1px solid #b6e3ff;
+            border-radius:999px; padding:1px 9px; margin:2px 3px 2px 0; font-size:13px; white-space:nowrap; }
+    .chip.team { background:#fff1e5; color:#bc4c00; border-color:#ffd1a3; }
+    .chip.empty { background:#f6f8fa; color:#656d76; border-color:var(--line); border-style:dashed; }
+    tr.next-wave td { background:#fff8c5; }
+    tr.wave-called td { color:#57606a; }
+    .cap-bar { height:10px; background:var(--bg); border:1px solid var(--line); border-radius:999px; overflow:hidden; width:220px; display:inline-block; vertical-align:middle; }
+    .cap-bar > span { display:block; height:100%; background:var(--green); }
+    .cap-bar.full > span { background:var(--red); }
+    .stale-banner { background:#fff8c5; border:1px solid #eac54f; border-radius:8px; padding:12px 16px; margin:12px 0; }
+    .wave-pos { font-weight:700; font-size:15px; }
+    .muted-btn[disabled], button[disabled] { background:#afb8c1; cursor:not-allowed; }
+    .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    @media (max-width:820px){ .grid-2 { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
 <header>
   <a href="{{ url_for('main.index') }}">🧭 定向赛补判台</a>
   <a href="{{ url_for('main.course_edit') }}">路线设置</a>
+  <a href="{{ url_for('start.checkin_page') }}">🏁 起跑检录</a>
+  <a href="{{ url_for('start.start_console') }}">📣 发令叫号</a>
   <span class="spacer"></span>
   <span>当前身份：<b>{{ role | role_cn }}</b></span>
   <form class="inline" method="post" action="{{ url_for('main.switch_role', role='reader' if role=='referee' else 'referee') }}">

@@ -55,6 +55,76 @@ CREATE TABLE IF NOT EXISTS adjudication_log (
     reason      TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------- 起跑检录 / 波次排表 ----------
+-- 检录记录：按既有卡号登记队名；seq 为全局报到顺序（同队按此顺序出发）。
+-- status: registered 已报到未上表；scheduled 已在当前表的待叫波中；
+--         called    所在波已叫（记录留存，不计入 12 人上限）。
+CREATE TABLE IF NOT EXISTS start_checkin (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_no         TEXT NOT NULL,
+    team_name       TEXT NOT NULL,
+    seq             INTEGER NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'registered'
+                    CHECK (status IN ('registered', 'scheduled', 'called')),
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    called_wave_id  INTEGER,
+    FOREIGN KEY (card_no) REFERENCES card(card_no)
+);
+
+-- 同一卡号在“未叫号”期间只能有一条有效检录；叫过之后允许再次检录
+CREATE UNIQUE INDEX IF NOT EXISTS uq_start_checkin_active_card
+    ON start_checkin(card_no) WHERE status <> 'called';
+
+-- 一张排表（表）；同一时刻至多一张 active，重排时旧表置 superseded，
+-- 其未叫波置 discarded（留痕），已叫波永久保留为历史。
+CREATE TABLE IF NOT EXISTS start_sheet (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    roster_sig    TEXT NOT NULL,            -- 排表时全体未叫号报到 id 的有序签名
+    player_count  INTEGER NOT NULL DEFAULT 0,
+    wave_count    INTEGER NOT NULL DEFAULT 0,
+    status        TEXT NOT NULL DEFAULT 'active'
+                  CHECK (status IN ('active', 'superseded')),
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    superseded_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS start_wave (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sheet_id    INTEGER NOT NULL,
+    position    INTEGER NOT NULL,           -- 表内波序，从 1 开始
+    is_empty    INTEGER NOT NULL DEFAULT 0, -- 空波（间隔波）也要叫号并留存
+    status      TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'called', 'discarded')),
+    call_seq    INTEGER,                    -- 全局叫号顺序（仅 called 有值）
+    called_at   TEXT,
+    FOREIGN KEY (sheet_id) REFERENCES start_sheet(id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_start_wave_sheet_pos ON start_wave(sheet_id, position);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_start_wave_call_seq
+    ON start_wave(call_seq) WHERE call_seq IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS start_wave_entry (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    wave_id     INTEGER NOT NULL,
+    checkin_id  INTEGER NOT NULL,
+    slot        INTEGER NOT NULL,           -- 波内顺序（按报到顺序）
+    team_name   TEXT NOT NULL,              -- 队名快照，叫过的名单据此留存
+    card_no     TEXT NOT NULL,              -- 卡号快照
+    FOREIGN KEY (wave_id) REFERENCES start_wave(id),
+    FOREIGN KEY (checkin_id) REFERENCES start_checkin(id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_start_entry_wave ON start_wave_entry(wave_id);
+
+-- 检录/排表/叫号/退回的操作留痕
+CREATE TABLE IF NOT EXISTS start_event_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    action      TEXT NOT NULL,              -- checkin / schedule / call / call_reject / reschedule
+    detail      TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
